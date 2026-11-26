@@ -597,6 +597,17 @@ download_patch(MFEM_PATCH_FILES "${MFEM_PATCH_DIR}"
   8a5cfeaf4fa4d7f9e9fe656413096beb8bad0d6ac46558c3484a368e1695577a
 )
 
+# https://github.com/mfem/mfem/pull/5511
+# Fewer high-order 3D kernel specializations, so CUDA builds for sm_100 and newer don't
+# spend hours in cicc on a handful of files.
+if(PALACE_WITH_CUDA)
+  download_patch(MFEM_PATCH_FILES "${MFEM_PATCH_DIR}"
+    mfem_pr5511.diff
+    "https://github.com/mfem/mfem/compare/20e91acc20b67771a5aca9d5a87225621b4a9946...2f90bdf9d344a08e3458a3342804f54fbbf5ae07.diff"
+    e958d2f9924cb45f5694454c84a0a14ab8ea660f13540aead0135ee555809a0a
+  )
+endif()
+
 include(ExternalProject)
 ExternalProject_Add(mfem
   DEPENDS           ${MFEM_DEPENDENCIES}
