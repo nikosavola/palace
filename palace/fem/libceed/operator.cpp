@@ -5,7 +5,6 @@
 
 #include <cstring>
 #include <limits>
-#include <numeric>
 #include <typeinfo>
 #include <utility>
 #include <ceed/backend.h>
@@ -1101,28 +1100,45 @@ std::unique_ptr<hypre::HypreCSRMatrix> OperatorCOOtoCSR(Ceed ceed, CeedInt m, Ce
   const int nnz_int = mfem::internal::to_int(nnz);
   mfem::Array<int> I(m + 1), J(nnz_int), perm(nnz_int), Jmap(nnz_int + 1);
   I = 0;
-  std::iota(perm.begin(), perm.end(), 0);
-  std::sort(perm.begin(), perm.end(),
-            [&](const int &i, const int &j) { return (rows[i] < rows[j]); });
+  // The row index is bounded by m, so count the entries per row and scatter them into row
+  // order in one pass, then sort each row's columns, where the rows are short.
+  mfem::Array<int> row_start(m + 1), row_pos(m + 1);
+  row_start = 0;
+  for (int k = 0; k < nnz_int; k++)
+  {
+    MFEM_ASSERT(rows[k] >= 0 && rows[k] < m, "Invalid COO row " << rows[k] << "!");
+    row_start[rows[k] + 1]++;
+  }
+  for (int i = 0; i < m; i++)
+  {
+    row_start[i + 1] += row_start[i];
+  }
+  for (int i = 0; i <= m; i++)
+  {
+    row_pos[i] = row_start[i];
+  }
+  for (int k = 0; k < nnz_int; k++)
+  {
+    perm[row_pos[rows[k]]++] = k;
+  }
 
   int q = -1;  // True nnz index
-  for (int k = 0; k < nnz_int;)
+  for (int row = 0; row < m; row++)
   {
-    // Sort column entries in the row.
-    const int row = rows[perm[k]];
-    const int start = k;
-    while (k < nnz_int && rows[perm[k]] == row)
+    const int start = row_start[row], end = row_pos[row];
+    if (start == end)
     {
-      k++;
+      continue;
     }
-    std::sort(perm.begin() + start, perm.begin() + k,
-              [&](const int &i, const int &j) { return (cols[i] < cols[j]); });
+    // Sort column entries in the row.
+    std::sort(perm.begin() + start, perm.begin() + end,
+              [&](int i, int j) { return (cols[i] < cols[j]); });
 
     q++;
     I[row + 1] = 1;
     J[q] = cols[perm[start]];
     Jmap[q + 1] = 1;
-    for (int p = start + 1; p < k; p++)
+    for (int p = start + 1; p < end; p++)
     {
       if (cols[perm[p]] != cols[perm[p - 1]])
       {
