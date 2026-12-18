@@ -10,6 +10,9 @@
 #include "fem/integrator.hpp"
 #include "linalg/amg.hpp"
 #include "linalg/gmg.hpp"
+#if defined(MFEM_USE_STRUMPACK)
+#include "linalg/strumpack.hpp"
+#endif
 #include "linalg/iterative.hpp"
 #include "linalg/rap.hpp"
 #include "models/materialoperator.hpp"
@@ -139,6 +142,13 @@ DivFreeSolver<VecType>::DivFreeSolver(
   // the mass matrix of the problem.
   MaterialPropertyCoefficient epsilon_func(mat_op.GetAttributeToMaterial(),
                                            mat_op.GetPermittivityReal());
+  constexpr HYPRE_BigInt direct_max_dofs = 200000;
+  const bool use_direct =
+#if defined(MFEM_USE_STRUMPACK)
+      h1_fespaces.GetFinestFESpace().GlobalTrueVSize() <= direct_max_dofs;
+#else
+      false;
+#endif
   {
     constexpr bool skip_zeros = false;
     BilinearForm m(h1_fespaces.GetFinestFESpace());
@@ -148,22 +158,35 @@ DivFreeSolver<VecType>::DivFreeSolver(
       m.AddBoundaryIntegrator<DiffusionIntegrator>(fb);
     }
     // m.AssembleQuadratureData();
-    auto m_vec = m.Assemble(h1_fespaces, skip_zeros);
-    auto M_mg =
-        std::make_unique<BaseMultigridOperator<OperType>>(h1_fespaces.GetNumLevels());
-    for (std::size_t l = 0; l < h1_fespaces.GetNumLevels(); l++)
+    const std::size_t finest = h1_fespaces.GetNumLevels() - 1;
+    if (use_direct)
     {
-      const auto &h1_fespace_l = h1_fespaces.GetFESpaceAtLevel(l);
-      auto M_l = BuildLevelParOperator<OperType>(std::move(m_vec[l]), h1_fespace_l);
-      M_l->SetEssentialTrueDofs((*ptr_h1_bdr_tdof_lists)[l],
-                                Operator::DiagonalPolicy::DIAG_ONE);
-      if (l == h1_fespaces.GetNumLevels() - 1)
-      {
-        bdr_tdof_list_M = M_l->GetEssentialTrueDofs();
-      }
-      M_mg->AddOperator(std::move(M_l));
+      auto M_op = BuildLevelParOperator<OperType>(m.Assemble(skip_zeros),
+                                                  h1_fespaces.GetFESpaceAtLevel(finest));
+      M_op->SetEssentialTrueDofs((*ptr_h1_bdr_tdof_lists)[finest],
+                                 Operator::DiagonalPolicy::DIAG_ONE);
+      bdr_tdof_list_M = M_op->GetEssentialTrueDofs();
+      M = std::move(M_op);
     }
-    M = std::move(M_mg);
+    else
+    {
+      auto m_vec = m.Assemble(h1_fespaces, skip_zeros);
+      auto M_mg =
+          std::make_unique<BaseMultigridOperator<OperType>>(h1_fespaces.GetNumLevels());
+      for (std::size_t l = 0; l < h1_fespaces.GetNumLevels(); l++)
+      {
+        const auto &h1_fespace_l = h1_fespaces.GetFESpaceAtLevel(l);
+        auto M_l = BuildLevelParOperator<OperType>(std::move(m_vec[l]), h1_fespace_l);
+        M_l->SetEssentialTrueDofs((*ptr_h1_bdr_tdof_lists)[l],
+                                  Operator::DiagonalPolicy::DIAG_ONE);
+        if (l == finest)
+        {
+          bdr_tdof_list_M = M_l->GetEssentialTrueDofs();
+        }
+        M_mg->AddOperator(std::move(M_l));
+      }
+      M = std::move(M_mg);
+    }
   }
   Grad = &nd_fespace.GetDiscreteInterpolator(h1_fespaces.GetFinestFESpace());
 
@@ -179,9 +202,21 @@ DivFreeSolver<VecType>::DivFreeSolver(
   {
     if (Mass->Imag())
     {
-      const auto &M_mg = static_cast<const BaseMultigridOperator<OperType> &>(*M);
-      A = std::make_unique<ComplexPotentialOperator>(*M_mg.GetFinestOperator().Real(),
-                                                     *Grad, *Mass->Imag(), bdr_tdof_list_M);
+      const Operator *M_real;
+      if (use_direct)
+      {
+        const auto *M_par = dynamic_cast<const ComplexParOperator *>(M.get());
+        MFEM_VERIFY(M_par && M_par->Real(),
+                    "DivFreeSolver requires the real part of the potential operator!");
+        M_real = M_par->Real();
+      }
+      else
+      {
+        const auto &M_mg = static_cast<const BaseMultigridOperator<OperType> &>(*M);
+        M_real = M_mg.GetFinestOperator().Real();
+      }
+      A = std::make_unique<ComplexPotentialOperator>(*M_real, *Grad, *Mass->Imag(),
+                                                     bdr_tdof_list_M);
     }
   }
 
@@ -189,22 +224,39 @@ DivFreeSolver<VecType>::DivFreeSolver(
   // positive definite real part, which preconditions it. As the coarse solver of
   // multigrid, the AMG solve is a small problem whose V-cycle is latency bound in parallel:
   // a second level of aggressive coarsening shortens the hierarchy.
-  auto amg = std::make_unique<MfemWrapperSolver<OperType>>(
-      std::make_unique<BoomerAmgSolver>(1, 1, (h1_fespaces.GetNumLevels() > 1) ? 2 : 1, 0));
-  amg->SetDropSmallEntries(false);
   std::unique_ptr<Solver<OperType>> pc;
-  if (h1_fespaces.GetNumLevels() > 1)
+#if defined(MFEM_USE_STRUMPACK)
+  if (use_direct)
   {
-    const int mg_smooth_order =
-        std::max(h1_fespaces.GetFinestFESpace().GetMaxElementOrder(), 2);
-    pc = std::make_unique<GeometricMultigridSolver<OperType>>(
-        h1_fespaces.GetFinestFESpace().GetComm(), std::move(amg),
-        h1_fespaces.GetProlongationOperators(), nullptr, 1, 1, mg_smooth_order, 1.0, 0.0,
-        true);
+    // A direct solve of the real potential matrix is a much stronger preconditioner than
+    // the multigrid cycle, and its factorization fits for moderate potential spaces.
+    auto direct = std::make_unique<MfemWrapperSolver<OperType>>(
+        std::make_unique<StrumpackSolver>(h1_fespaces.GetFinestFESpace().GetComm(),
+                                          SymbolicFactorization::METIS,
+                                          SparseCompression::NONE, 0.0, 0, 0, true, 0),
+        false, false);
+    direct->SetDropSmallEntries(false);
+    pc = std::move(direct);
   }
   else
+#endif
   {
-    pc = std::move(amg);
+    auto amg = std::make_unique<MfemWrapperSolver<OperType>>(
+        std::make_unique<BoomerAmgSolver>(1, 1, (h1_fespaces.GetNumLevels() > 1) ? 2 : 1, 0));
+    amg->SetDropSmallEntries(false);
+    if (h1_fespaces.GetNumLevels() > 1)
+    {
+      const int mg_smooth_order =
+          std::max(h1_fespaces.GetFinestFESpace().GetMaxElementOrder(), 2);
+      pc = std::make_unique<GeometricMultigridSolver<OperType>>(
+          h1_fespaces.GetFinestFESpace().GetComm(), std::move(amg),
+          h1_fespaces.GetProlongationOperators(), nullptr, 1, 1, mg_smooth_order, 1.0, 0.0,
+          true);
+    }
+    else
+    {
+      pc = std::move(amg);
+    }
   }
 
   std::unique_ptr<IterativeSolver<OperType>> solver;
