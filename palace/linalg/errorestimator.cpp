@@ -184,7 +184,18 @@ FluxProjector<VecType>::FluxProjector(
     }
     if (!use_mg)
     {
-      M = BuildLevelParOperator<OperType>(m.Assemble(skip_zeros), smooth_fespace);
+      // The recovery mass matrix is applied in every CG iteration, where a fully assembled
+      // sparse matrix is faster on the low-order spaces of the estimator; keep partial
+      // assembly on large problems to bound its memory.
+      constexpr HYPRE_BigInt full_assembly_max_dofs = 1000000;
+      if (smooth_fespace.GlobalTrueVSize() <= full_assembly_max_dofs)
+      {
+        M = BuildLevelParOperator<OperType>(m.FullAssemble(skip_zeros), smooth_fespace);
+      }
+      else
+      {
+        M = BuildLevelParOperator<OperType>(m.Assemble(skip_zeros), smooth_fespace);
+      }
     }
     else
     {

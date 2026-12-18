@@ -137,6 +137,9 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
     parts in place, so each row sorts half as many entries. For a matrix with 749k unknowns
     on one process, this step takes 1.6 s instead of 3.6 s.
     [PR 1334](https://github.com/awslabs/palace/pull/1334).
+  - The error estimator assembles its recovery mass matrix fully when the finite element
+    space has at most a million true unknowns, so its CG projection uses a sparse matrix
+    instead of the partially assembled operator. Larger spaces keep partial assembly.
 
 #### Bug Fixes
 
