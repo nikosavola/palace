@@ -18,11 +18,14 @@ DistRelaxationSmoother<OperType>::DistRelaxationSmoother(
     dbc_tdof_list_G(nullptr)
 {
   // Initialize smoothers.
+  // The auxiliary H1 operator is cheaper to apply than the primary operator, so the
+  // auxiliary smoother uses a higher polynomial order.
+  const int aux_order = 2 * cheby_order;
   if (cheby_4th_kind)
   {
     B = std::make_unique<ChebyshevSmoother<OperType>>(comm, cheby_smooth_it, cheby_order,
                                                       cheby_sf_max);
-    B_G = std::make_unique<ChebyshevSmoother<OperType>>(comm, cheby_smooth_it, cheby_order,
+    B_G = std::make_unique<ChebyshevSmoother<OperType>>(comm, cheby_smooth_it, aux_order,
                                                         cheby_sf_max);
   }
   else
@@ -30,7 +33,7 @@ DistRelaxationSmoother<OperType>::DistRelaxationSmoother(
     B = std::make_unique<ChebyshevSmoother1stKind<OperType>>(
         comm, cheby_smooth_it, cheby_order, cheby_sf_max, cheby_sf_min);
     B_G = std::make_unique<ChebyshevSmoother1stKind<OperType>>(
-        comm, cheby_smooth_it, cheby_order, cheby_sf_max, cheby_sf_min);
+        comm, cheby_smooth_it, aux_order, cheby_sf_max, cheby_sf_min);
   }
   B_G->SetInitialGuess(false);
 }
@@ -71,7 +74,7 @@ template <OperatorType OperType>
 void DistRelaxationSmoother<OperType>::SetOrder(int cheby_order)
 {
   SetChebyshevOrder(*B, cheby_order);
-  SetChebyshevOrder(*B_G, cheby_order);
+  SetChebyshevOrder(*B_G, 2 * cheby_order);
 }
 
 template <OperatorType OperType>

@@ -63,7 +63,8 @@ public:
 
   void SetOperators(const OperType &op, const OperType &op_G);
 
-  // Change the order of the Chebyshev smoothers of both spaces.
+  // Change the order of the primary Chebyshev smoother. The auxiliary space smoother uses
+  // twice the order.
   void SetOrder(int cheby_order);
 
   // Set the local true DOFs of the primary and auxiliary spaces which are not updated by

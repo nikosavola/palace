@@ -132,10 +132,10 @@ public:
   // Smoothing work of a symmetric or one-sided V-cycle: the polynomial order of the
   // smoothers of each level (pre- and post-smoothers for symmetric V-cycles) times its
   // number of unknowns, summed over the levels above the coarsest one. The auxiliary space
-  // smoothing of distributive relaxation, which scales the same way, is not counted. With
-  // the smoothing order of each level (see GetOneSidedSmoothOrders), one-sided V-cycles do
-  // less work than symmetric ones when the finest level has an order above 2. Zero before
-  // SetOperator.
+  // smoothing of distributive relaxation, which uses twice the smoothing order, is not
+  // counted. With the smoothing order of each level (see GetOneSidedSmoothOrders), one-sided
+  // V-cycles do less work than symmetric ones when the finest level has an order above 2.
+  // Zero before SetOperator.
   double GetSmoothingWork(bool one_sided_cycle) const;
 };
 
