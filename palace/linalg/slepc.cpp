@@ -2062,14 +2062,7 @@ PetscErrorCode __pc_apply_PEPLinear(PC pc, Vec x, Vec y)
 
     ctx->y1.AXPBYPCZ(ctx->gamma / ctx->sigma, ctx->y2, -ctx->gamma / ctx->sigma, ctx->x1,
                      0.0);
-    if (ctx->opProj)
-    {
-      // Without this projection, gradients are eigenvectors with λ = 0, which dominate the
-      // targeted eigenvalues when these are farther from σ than σ from 0. The divergence of
-      // y1 is already at round-off for a projected basis, so a loose relative tolerance
-      // suffices to keep it from growing.
-      ctx->opProj->Mult(ctx->y1, 1.0e-3);
-    }
+    // y1 combines projected blocks, so it stays divergence-free up to round-off.
   }
   PetscCall(ToPetscVec(ctx->y1, ctx->y2, y, &ctx->ya));
 

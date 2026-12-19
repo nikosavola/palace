@@ -137,6 +137,9 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
     parts in place, so each row sorts half as many entries. For a matrix with 749k unknowns
     on one process, this step takes 1.6 s instead of 3.6 s.
     [PR 1334](https://github.com/awslabs/palace/pull/1334).
+  - The linearized quadratic shift-and-invert operator of the eigenmode solver skips the
+    loose divergence-free cleanup of the first block, which is already divergence-free to
+    round-off once the solved block is projected.
 
 #### Bug Fixes
 
