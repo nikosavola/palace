@@ -180,8 +180,8 @@ void PrintHeader(const mfem::ParFiniteElementSpace &h1_fespace,
 
 std::unique_ptr<Operator> LaplaceOperator::GetStiffnessMatrix()
 {
-  // When partially assembled, the coarse operators can reuse the fine operator quadrature
-  // data if the spaces correspond to the same mesh.
+  // When partially assembled, the p-levels on the same mesh share the assembled quadrature
+  // data.
   PrintHeader(GetH1Space(), GetNDSpace(), GetRTSpace(), print_hdr);
 
   constexpr bool skip_zeros = false;
@@ -189,7 +189,15 @@ std::unique_ptr<Operator> LaplaceOperator::GetStiffnessMatrix()
                                            mat_op.GetPermittivityReal());
   BilinearForm k(GetH1Space());
   k.AddDomainIntegrator<DiffusionIntegrator>(epsilon_func);
-  // k.AssembleQuadratureData();
+  // Cache the quadrature data on small CPU-assembled spaces, where the added memory stays
+  // a few percent of the solve.
+  if (!mfem::Device::Allows(mfem::Backend::DEVICE_MASK) &&
+      GetH1Spaces().GetFinestFESpace().GetMaxElementOrder() >=
+          BilinearForm::pa_order_threshold &&
+      GetH1Spaces().GetFinestFESpace().GlobalTrueVSize() <= 100000)
+  {
+    k.AssembleQuadratureData();
+  }
   auto k_vec = k.Assemble(GetH1Spaces(), skip_zeros);
   auto K = std::make_unique<MultigridOperator>(GetH1Spaces().GetNumLevels());
   for (std::size_t l = 0; l < GetH1Spaces().GetNumLevels(); l++)
