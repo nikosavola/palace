@@ -137,6 +137,9 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
     parts in place, so each row sorts half as many entries. For a matrix with 749k unknowns
     on one process, this step takes 1.6 s instead of 3.6 s.
     [PR 1334](https://github.com/awslabs/palace/pull/1334).
+  - The packed complex libCEED operator detects element-constant quadrature data and
+    expands one tensor per element with a broadcast basis, instead of reading a full tensor
+    at every quadrature point for every operator application.
 
 #### Bug Fixes
 

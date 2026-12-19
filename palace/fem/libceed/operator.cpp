@@ -3,6 +3,8 @@
 
 #include "operator.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <numeric>
@@ -598,6 +600,182 @@ void CreateSubsetQDataRestriction(Ceed ceed, CeedElemRestriction full,
                                       CEED_COPY_VALUES, offsets.data(), subset));
 }
 
+// A packed complex operator whose QData is constant within each element up to the
+// quadrature weight can store one tensor per element and expand it with a broadcast basis.
+// The original QData vector and its restriction are retained so coefficient updates remain
+// visible.
+struct CompactQData
+{
+  ScopedRestriction restriction;
+  ScopedBasis basis;
+};
+
+bool TryCreateCompactQData(Ceed ceed, const PackedLeaf &leaf,
+                           CeedElemRestriction qdata_rstr, CeedInt qdata_size,
+                           CompactQData &compact)
+{
+  if (leaf.qpts < 2)
+  {
+    return false;
+  }
+  CeedRestrictionType type;
+  PalaceCeedCall(ceed, CeedElemRestrictionGetType(qdata_rstr, &type));
+  if (type != CEED_RESTRICTION_STANDARD && type != CEED_RESTRICTION_STRIDED)
+  {
+    return false;
+  }
+  CeedInt num_elem, elem_size, num_comp;
+  CeedSize l_size;
+  PalaceCeedCall(ceed, CeedElemRestrictionGetNumElements(qdata_rstr, &num_elem));
+  PalaceCeedCall(ceed, CeedElemRestrictionGetElementSize(qdata_rstr, &elem_size));
+  PalaceCeedCall(ceed, CeedElemRestrictionGetNumComponents(qdata_rstr, &num_comp));
+  PalaceCeedCall(ceed, CeedElemRestrictionGetLVectorSize(qdata_rstr, &l_size));
+  const CeedInt Q = leaf.qpts;
+  if (num_elem <= 0 || elem_size != Q || num_comp != qdata_size ||
+      l_size > static_cast<CeedSize>(std::numeric_limits<CeedInt>::max()))
+  {
+    return false;
+  }
+  bool strided;
+  PalaceCeedCall(ceed, CeedElemRestrictionIsStrided(qdata_rstr, &strided));
+  CeedInt layout[3] = {0, 0, 0};
+  CeedInt comp_stride = 0;
+  std::vector<CeedInt> explicit_offsets;
+  if (strided)
+  {
+    PalaceCeedCall(ceed, CeedElemRestrictionGetLLayout(qdata_rstr, layout));
+    comp_stride = layout[1];
+  }
+  else
+  {
+    const CeedInt *offsets = nullptr;
+    PalaceCeedCall(ceed,
+                   CeedElemRestrictionGetOffsets(qdata_rstr, CEED_MEM_HOST, &offsets));
+    explicit_offsets.assign(offsets, offsets + static_cast<std::size_t>(num_elem) * Q);
+    PalaceCeedCall(ceed, CeedElemRestrictionRestoreOffsets(qdata_rstr, &offsets));
+    PalaceCeedCall(ceed, CeedElemRestrictionGetCompStride(qdata_rstr, &comp_stride));
+  }
+  if (comp_stride <= 0)
+  {
+    return false;
+  }
+  auto Offset = [&](CeedInt e, CeedInt q)
+  {
+    return strided ? static_cast<CeedInt>(static_cast<CeedSize>(e) * layout[2] +
+                                          static_cast<CeedSize>(q) * layout[0])
+                   : explicit_offsets[static_cast<std::size_t>(e) * Q + q];
+  };
+  const CeedScalar *qdata = nullptr;
+  PalaceCeedCall(ceed,
+                 CeedVectorGetArrayRead(leaf.qdata.vector.value, CEED_MEM_HOST, &qdata));
+  auto Entry = [&](CeedInt e, CeedInt q, CeedInt c)
+  { return qdata[Offset(e, q) + c * comp_stride]; };
+
+  // Normalize the per-quadrature-point scaling with the largest finite first-point entry.
+  CeedInt ref_e = -1, ref_c = -1;
+  CeedScalar ref_max = 0.0;
+  for (CeedInt e = 0; e < num_elem; e++)
+  {
+    for (CeedInt c = 0; c < num_comp; c++)
+    {
+      const CeedScalar v = std::abs(Entry(e, 0, c));
+      if (std::isfinite(v) && v > ref_max)
+      {
+        ref_max = v;
+        ref_e = e;
+        ref_c = c;
+      }
+    }
+  }
+  std::vector<CeedScalar> alpha(Q, 1.0);
+  bool ok = (ref_e >= 0 && ref_max > 0.0);
+  if (ok)
+  {
+    const CeedScalar base = Entry(ref_e, 0, ref_c);
+    for (CeedInt q = 1; q < Q && ok; q++)
+    {
+      alpha[q] = Entry(ref_e, q, ref_c) / base;
+      ok = std::isfinite(alpha[q]);
+    }
+    for (CeedInt e = 0; e < num_elem && ok; e++)
+    {
+      double scale = 0.0;
+      for (CeedInt c = 0; c < num_comp; c++)
+      {
+        const CeedScalar v = Entry(e, 0, c);
+        if (!std::isfinite(v))
+        {
+          ok = false;
+          break;
+        }
+        scale = std::max(scale, static_cast<double>(std::abs(v)));
+      }
+      if (!ok)
+      {
+        break;
+      }
+      if (scale == 0.0)
+      {
+        for (CeedInt q = 0; q < Q && ok; q++)
+        {
+          for (CeedInt c = 0; c < num_comp; c++)
+          {
+            if (Entry(e, q, c) != 0.0)
+            {
+              ok = false;
+            }
+          }
+        }
+        continue;
+      }
+      for (CeedInt q = 1; q < Q && ok; q++)
+      {
+        const double bound = 1.0e-12 * scale * std::abs(static_cast<double>(alpha[q]));
+        for (CeedInt c = 0; c < num_comp; c++)
+        {
+          const CeedScalar v = Entry(e, q, c);
+          const double pred = static_cast<double>(alpha[q]) * Entry(e, 0, c);
+          if (!(std::isfinite(v) && std::abs(static_cast<double>(v) - pred) <= bound))
+          {
+            ok = false;
+            break;
+          }
+        }
+      }
+    }
+  }
+  PalaceCeedCall(ceed, CeedVectorRestoreArrayRead(leaf.qdata.vector.value, &qdata));
+  if (!ok)
+  {
+    return false;
+  }
+
+  // One node per element holds its first quadrature point tensor, reused in place.
+  std::vector<CeedInt> offsets(num_elem);
+  for (CeedInt e = 0; e < num_elem; e++)
+  {
+    offsets[e] = Offset(e, 0);
+  }
+  PalaceCeedCall(ceed, CeedElemRestrictionCreate(
+                           ceed, num_elem, 1, num_comp, comp_stride, l_size, CEED_MEM_HOST,
+                           CEED_COPY_VALUES, offsets.data(), &compact.restriction.value));
+
+  // The broadcast basis expands the per-element tensor to all quadrature points and
+  // scales it by the quadrature weights relative to the first point.
+  CeedElemTopology topology;
+  CeedInt dim;
+  const CeedScalar *qref = nullptr, *qweight = nullptr;
+  PalaceCeedCall(ceed, CeedBasisGetTopology(leaf.active.basis.value, &topology));
+  PalaceCeedCall(ceed, CeedBasisGetDimension(leaf.active.basis.value, &dim));
+  PalaceCeedCall(ceed, CeedBasisGetQRef(leaf.active.basis.value, &qref));
+  PalaceCeedCall(ceed, CeedBasisGetQWeights(leaf.active.basis.value, &qweight));
+  std::vector<CeedScalar> grad(static_cast<std::size_t>(dim) * Q, 0.0);
+  PalaceCeedCall(ceed, CeedBasisCreateH1(ceed, topology, num_comp, 1, Q, alpha.data(),
+                                         grad.data(), qref, qweight,
+                                         &compact.basis.value));
+  return true;
+}
+
 void AddPackedPair(Ceed ceed, const PackedLeaf &real, const PackedLeaf &imag, int size,
                    const PackedSubset &subset, Operator &packed)
 {
@@ -622,14 +800,24 @@ void AddPackedPair(Ceed ceed, const PackedLeaf &real, const PackedLeaf &imag, in
   // the gradient of an H1 field (diffusion). Only f_apply_complex_33 adds curl-curl, with a
   // real tensor acting independently on Re(x) and Im(x). The pairing loop must therefore
   // leave imaginary curl leaves in the remainder.
+  CeedElemRestriction real_qdata = qdata.value ? qdata.value : real.qdata.restriction.value;
+  CompactQData compact_real, compact_imag;
+  const CeedInt real_size = real.curl ? 18 : 9;
+  const bool compact_qr =
+      TryCreateCompactQData(ceed, real, real_qdata, real_size, compact_real);
+  const bool compact_qi =
+      TryCreateCompactQData(ceed, imag, imag.qdata.restriction.value, 9, compact_imag);
   PalaceCeedCall(ceed, CeedQFunctionCreateInterior(
                            ceed, 1, real.curl ? f_apply_complex_33 : f_apply_complex_3,
                            real.curl ? PalaceQFunctionRelativePath(f_apply_complex_33_loc)
                                      : PalaceQFunctionRelativePath(f_apply_complex_3_loc),
                            &qf.value));
-  PalaceCeedCall(ceed,
-                 CeedQFunctionAddInput(qf.value, "qr", real.curl ? 18 : 9, CEED_EVAL_NONE));
-  PalaceCeedCall(ceed, CeedQFunctionAddInput(qf.value, "qi", 9, CEED_EVAL_NONE));
+  PalaceCeedCall(ceed, CeedQFunctionAddInput(qf.value, "qr", real_size,
+                                             compact_qr ? CEED_EVAL_INTERP
+                                                        : CEED_EVAL_NONE));
+  PalaceCeedCall(ceed, CeedQFunctionAddInput(qf.value, "qi", 9,
+                                             compact_qi ? CEED_EVAL_INTERP
+                                                        : CEED_EVAL_NONE));
   PalaceCeedCall(ceed, CeedQFunctionAddInput(qf.value, "u", 6, real.mode));
   PalaceCeedCall(ceed, CeedQFunctionAddOutput(qf.value, "v", 6, real.mode));
   if (real.curl)
@@ -640,11 +828,18 @@ void AddPackedPair(Ceed ceed, const PackedLeaf &real, const PackedLeaf &imag, in
   PalaceCeedCall(ceed, CeedOperatorCreate(ceed, qf.value, CEED_QFUNCTION_NONE,
                                           CEED_QFUNCTION_NONE, &op.value));
   PalaceCeedCall(
-      ceed, CeedOperatorSetField(op.value, "qr",
-                                 qdata.value ? qdata.value : real.qdata.restriction.value,
-                                 CEED_BASIS_NONE, real.qdata.vector.value));
-  PalaceCeedCall(ceed, CeedOperatorSetField(op.value, "qi", imag.qdata.restriction.value,
-                                            CEED_BASIS_NONE, imag.qdata.vector.value));
+      ceed,
+      CeedOperatorSetField(op.value, "qr",
+                           compact_qr ? compact_real.restriction.value : real_qdata,
+                           compact_qr ? compact_real.basis.value : CEED_BASIS_NONE,
+                           real.qdata.vector.value));
+  PalaceCeedCall(
+      ceed,
+      CeedOperatorSetField(op.value, "qi",
+                           compact_qi ? compact_imag.restriction.value
+                                      : imag.qdata.restriction.value,
+                           compact_qi ? compact_imag.basis.value : CEED_BASIS_NONE,
+                           imag.qdata.vector.value));
   for (const auto *field : {"u", "v", "curl_u", "curl_v"})
   {
     if (real.curl || field[0] != 'c')
@@ -673,13 +868,19 @@ void AddPackedReal(Ceed ceed, const PackedLeaf &leaf, int size,
       subset_restriction ? subset_elements : leaf.elements, leaf.nodes, size,
       &restriction.value);
   ClonePackedBasis(ceed, leaf, &basis.value);
+  CeedElemRestriction qdata_rstr = subset_qdata ? subset_qdata
+                                                 : leaf.qdata.restriction.value;
+  CompactQData compact;
+  const CeedInt qdata_size = leaf.curl ? 18 : 9;
+  const bool compact_q = TryCreateCompactQData(ceed, leaf, qdata_rstr, qdata_size, compact);
   PalaceCeedCall(ceed, CeedQFunctionCreateInterior(
                            ceed, 1, leaf.curl ? f_apply_real_33 : f_apply_real_3,
                            leaf.curl ? PalaceQFunctionRelativePath(f_apply_real_33_loc)
                                      : PalaceQFunctionRelativePath(f_apply_real_3_loc),
                            &qf.value));
-  PalaceCeedCall(ceed,
-                 CeedQFunctionAddInput(qf.value, "q", leaf.curl ? 18 : 9, CEED_EVAL_NONE));
+  PalaceCeedCall(ceed, CeedQFunctionAddInput(qf.value, "q", qdata_size,
+                                             compact_q ? CEED_EVAL_INTERP
+                                                       : CEED_EVAL_NONE));
   PalaceCeedCall(ceed, CeedQFunctionAddInput(qf.value, "u", 6, leaf.mode));
   PalaceCeedCall(ceed, CeedQFunctionAddOutput(qf.value, "v", 6, leaf.mode));
   if (leaf.curl)
@@ -691,8 +892,9 @@ void AddPackedReal(Ceed ceed, const PackedLeaf &leaf, int size,
                                           CEED_QFUNCTION_NONE, &op.value));
   PalaceCeedCall(
       ceed, CeedOperatorSetField(op.value, "q",
-                                 subset_qdata ? subset_qdata : leaf.qdata.restriction.value,
-                                 CEED_BASIS_NONE, leaf.qdata.vector.value));
+                                 compact_q ? compact.restriction.value : qdata_rstr,
+                                 compact_q ? compact.basis.value : CEED_BASIS_NONE,
+                                 leaf.qdata.vector.value));
   for (const auto *field : {"u", "v", "curl_u", "curl_v"})
   {
     if (leaf.curl || field[0] != 'c')
