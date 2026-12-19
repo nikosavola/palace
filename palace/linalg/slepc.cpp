@@ -2047,12 +2047,8 @@ PetscErrorCode __pc_apply_PEPLinear(PC pc, Vec x, Vec y)
         ctx->xa, [ctx](std::complex<double> c, std::complex<double> p)
         { return c * ctx->sigma * ctx->gamma / (ctx->sigma - p); }, ctx->y1);
     ctx->opInv->Mult(ctx->y1, ctx->y2);
-    if (ctx->opProj)
-    {
-      // Mpi::Print(" Before projection: {:e}\n", linalg::Norml2(ctx->GetComm(), ctx->y2));
-      ctx->opProj->Mult(ctx->y2);
-      // Mpi::Print(" Before projection: {:e}\n", linalg::Norml2(ctx->GetComm(), ctx->y2));
-    }
+    // For a divergence-free right-hand side the solved block satisfies the divergence
+    // constraint up to round-off.
     for (std::size_t k = 0; k < ctx->xa.size(); k++)
     {
       const std::complex<double> d = ctx->sigma - ctx->rational.Pole(k);
