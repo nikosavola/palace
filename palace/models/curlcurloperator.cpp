@@ -441,7 +441,16 @@ CurlCurlOperator::AssembleStiffness(double shift, MaterialPropertyCoefficient &f
   {
     k.AddBoundaryIntegrator<VectorFEMassIntegrator>(fb);
   }
-  // k.AssembleQuadratureData();
+  // Cache the quadrature data on small CPU partial-assembly spaces, keeping the added
+  // memory modest. The form is rebuilt on every call, so the cached coefficients stay
+  // current.
+  if (!mfem::Device::Allows(mfem::Backend::DEVICE_MASK) &&
+      GetSolutionNDSpaces().GetFinestFESpace().GetMaxElementOrder() >=
+          BilinearForm::pa_order_threshold &&
+      GetSolutionNDSpaces().GetFinestFESpace().GlobalTrueVSize() <= 50000)
+  {
+    k.AssembleQuadratureData();
+  }
   constexpr bool skip_zeros = false;
   return k.Assemble(GetSolutionNDSpaces(), skip_zeros);
 }
