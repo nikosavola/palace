@@ -147,7 +147,16 @@ DivFreeSolver<VecType>::DivFreeSolver(
     {
       m.AddBoundaryIntegrator<DiffusionIntegrator>(fb);
     }
-    // m.AssembleQuadratureData();
+    // Cache the quadrature data for the repeated matrix-free applications on small CPU
+    // partial-assembly spaces. The material coefficients stay fixed for the solver's
+    // lifetime.
+    if (!mfem::Device::Allows(mfem::Backend::DEVICE_MASK) &&
+        h1_fespaces.GetFinestFESpace().GetMaxElementOrder() >=
+            BilinearForm::pa_order_threshold &&
+        h1_fespaces.GetFinestFESpace().GlobalTrueVSize() <= 100000)
+    {
+      m.AssembleQuadratureData();
+    }
     auto m_vec = m.Assemble(h1_fespaces, skip_zeros);
     auto M_mg =
         std::make_unique<BaseMultigridOperator<OperType>>(h1_fespaces.GetNumLevels());
