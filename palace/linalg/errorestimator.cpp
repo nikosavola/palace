@@ -182,6 +182,14 @@ FluxProjector<VecType>::FluxProjector(
     {
       m.AddDomainIntegrator<VectorFEMassIntegrator>(inv_coeff);
     }
+    // Cache the quadrature data reused in every projection and smoothing application on
+    // small CPU-assembled spaces.
+    if (!mfem::Device::Allows(mfem::Backend::DEVICE_MASK) &&
+        smooth_fespace.GetMaxElementOrder() >= BilinearForm::pa_order_threshold &&
+        smooth_fespace.GlobalTrueVSize() <= 200000)
+    {
+      m.AssembleQuadratureData();
+    }
     if (!use_mg)
     {
       M = BuildLevelParOperator<OperType>(m.Assemble(skip_zeros), smooth_fespace);

@@ -137,6 +137,9 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
     parts in place, so each row sorts half as many entries. For a matrix with 749k unknowns
     on one process, this step takes 1.6 s instead of 3.6 s.
     [PR 1334](https://github.com/awslabs/palace/pull/1334).
+  - The error estimator recovery mass operator assembles its quadrature data once for small
+    CPU partially assembled spaces of at most 200,000 unknowns and reuses it across
+    applications, instead of evaluating the geometry and material coefficients every time.
 
 #### Bug Fixes
 
