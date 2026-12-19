@@ -107,6 +107,10 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
     ones, which only pre-smooth, at twice the smoothing order of each level.
     `config["Solver"]["Linear"]["MGCycleType"]` (`"Symmetric"`, `"OneSided"` or `"Auto"`)
     sets them. SchemaVer 6-9-0 [PR 1233](https://github.com/awslabs/palace/pull/1233).
+  - The default eigenvalue solver subspace dimension is now `max(2 × N, N + 10)` instead of
+    `max(2 × N, N + 15)`, for `Solver.Eigenmode.MaxSize`, `Solver.BoundaryMode.MaxSize` and
+    wave port modes, and the adaptive subspace growth adds its vectors to the new default.
+    SchemaVer 7-0-0.
 
 #### Performance Improvements
 

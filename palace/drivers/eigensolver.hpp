@@ -59,7 +59,7 @@ public:
 
 //
 // Decides the Krylov subspace dimension of the eigenvalue solves of an adaptive run. On a
-// dense cluster of modes, the solves with the default dimension, max(2 N, N + 15), can
+// dense cluster of modes, the solves with the default dimension, max(2 N, N + 10), can
 // stall for tens of Krylov cycles, and the quality factor region changes for how long,
 // while a few more basis vectors resolve the cluster in a third of the cycles. The solves
 // which converge in a few cycles pay for more vectors, since every cycle does more linear
@@ -80,7 +80,7 @@ public:
   // the problem.
   int GetMaxSize(int num_modes, int max_size, long long int size) const
   {
-    const int n = std::max(2 * num_modes, num_modes + 15);
+    const int n = std::max(2 * num_modes, num_modes + 10);
     if (!grow || max_size != n)
     {
       return max_size;

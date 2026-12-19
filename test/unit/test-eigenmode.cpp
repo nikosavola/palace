@@ -155,36 +155,36 @@ TEST_CASE("Eigenmode warm-start gate", "[eigenmode][Serial]")
 
 TEST_CASE("Eigenmode subspace growth", "[eigenmode][Serial]")
 {
-  // The configuration resolves an unset dimension to max(2 N, N + 15): 18 for 3 modes, and
+  // The configuration resolves an unset dimension to max(2 N, N + 10): 13 for 3 modes, and
   // 40 for 20.
   constexpr long long int size = 1000000;
   SubspaceGrowth growth;
-  CHECK(growth.GetMaxSize(3, 18, size) == 18);
+  CHECK(growth.GetMaxSize(3, 13, size) == 13);
 
   // Without the quality factor region, or after solves of at most 10 cycles, the dimension
   // stays the configured one.
   growth.Update(false, 50);
   growth.Update(true, 10);
-  CHECK(growth.GetMaxSize(3, 18, size) == 18);
+  CHECK(growth.GetMaxSize(3, 13, size) == 13);
 
   // With the region, after a solve of more than 10 cycles, the later solves use 6 more
   // vectors than the default, also after solves which converge fast.
   growth.Update(true, 11);
-  CHECK(growth.GetMaxSize(3, 18, size) == 24);
+  CHECK(growth.GetMaxSize(3, 13, size) == 19);
   growth.Update(true, 1);
-  CHECK(growth.GetMaxSize(3, 18, size) == 24);
+  CHECK(growth.GetMaxSize(3, 13, size) == 19);
   CHECK(growth.GetMaxSize(20, 40, size) == 46);
 
   // Another configured dimension is kept, and the dimension is at most the size of the
   // problem.
   CHECK(growth.GetMaxSize(3, 30, size) == 30);
-  CHECK(growth.GetMaxSize(3, 18, 20) == 20);
+  CHECK(growth.GetMaxSize(3, 13, 15) == 15);
 
   // The solves with the grown subspace converge to a tenth of the tolerance, the others to
   // the tolerance, also when the dimension is capped below the configured one.
-  CHECK(SubspaceGrowth::GetTol(1.0e-8, 24, 18) == 0.1 * 1.0e-8);
-  CHECK(SubspaceGrowth::GetTol(1.0e-8, 18, 18) == 1.0e-8);
-  CHECK(SubspaceGrowth::GetTol(1.0e-8, 12, 18) == 1.0e-8);
+  CHECK(SubspaceGrowth::GetTol(1.0e-8, 19, 13) == 0.1 * 1.0e-8);
+  CHECK(SubspaceGrowth::GetTol(1.0e-8, 13, 13) == 1.0e-8);
+  CHECK(SubspaceGrowth::GetTol(1.0e-8, 12, 13) == 1.0e-8);
 }
 
 #if defined(PALACE_WITH_SLEPC)

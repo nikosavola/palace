@@ -76,11 +76,13 @@ namespace palace::config
 namespace
 {
 
-// Standardize the subspace default on SLEPc's max(2*nev, nev+15) (resolved at parse time);
-// previously ARPACK and SLEPc resolved an unset MaxSize differently.
+// Krylov-Schur tests convergence after each subspace expansion, so the subspace dimension
+// sets the number of shift-and-invert solves a cycle takes. A smaller default saves solves
+// when the modes converge in a few cycles. Explicit MaxSize settings are resolved per
+// problem type at parse time.
 inline int DefaultEigenSubspaceSize(int num_modes)
 {
-  return std::max(2 * num_modes, num_modes + 15);
+  return std::max(2 * num_modes, num_modes + 10);
 }
 
 int AtIndex(json::const_iterator port_it, std::string_view errmsg_parent)

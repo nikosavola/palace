@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:palace:schema:6-9-0",
+  "$id": "urn:palace:schema:7-0-0",
   "title": "Configuration File Schema",
   "description": "Palace configuration file schema for 3D electromagnetic simulations.",
   "type": "object",
@@ -2134,7 +2134,7 @@
         },
         "MaxSize": {
           "type": "integer",
-          "description": "Maximum subspace dimension for the eigenvalue solver. If omitted, Palace uses `max(2 \u00d7 Mode, Mode + 15)`.",
+          "description": "Maximum subspace dimension for the eigenvalue solver. If omitted, Palace uses `max(2 \u00d7 Mode, Mode + 10)`.",
           "exclusiveMinimum": 0,
           "x-palace-advanced": true
         },
@@ -3180,7 +3180,7 @@
         },
         "MaxSize": {
           "type": "integer",
-          "description": "Maximum subspace dimension for the eigenvalue solver. If omitted, Palace uses `max(2 \u00d7 N, N + 15)`, and with the quality factor region of `MinQ`, 6 more for the solves of adaptive mesh refinement after one which took more than 10 Krylov cycles, which then converge to a tenth of `Tol`.",
+          "description": "Maximum subspace dimension for the eigenvalue solver. If omitted, Palace uses `max(2 \u00d7 N, N + 10)`, and with the quality factor region of `MinQ`, 6 more for the solves of adaptive mesh refinement after one which took more than 10 Krylov cycles, which then converge to a tenth of `Tol`.",
           "exclusiveMinimum": 0
         },
         "N": {
@@ -3661,7 +3661,7 @@
         },
         "MaxSize": {
           "type": "integer",
-          "description": "Maximum subspace dimension for the eigenvalue solver. If omitted, Palace uses `max(2 \u00d7 N, N + 15)`.",
+          "description": "Maximum subspace dimension for the eigenvalue solver. If omitted, Palace uses `max(2 \u00d7 N, N + 10)`.",
           "exclusiveMinimum": 0,
           "x-palace-advanced": true
         },

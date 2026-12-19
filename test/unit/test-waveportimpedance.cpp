@@ -150,7 +150,7 @@ TEST_CASE("WavePort TE10 Z_PV", "[waveportimpedance][Serial][Parallel]")
   wave.ksp_tol = 1.0e-8;
   wave.ksp_max_its = 100;
   // Mirror the formula used by IoData::CheckConfiguration for eigenmode.max_size.
-  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
 
   iodata.solver.order = 2;
   iodata.solver.linear.tol = 1.0e-8;
@@ -255,7 +255,7 @@ TEST_CASE("WavePort port power", "[waveportimpedance][Serial][GPU]")
   wave.eig_tol = 1.0e-8;
   wave.ksp_tol = 1.0e-8;
   wave.ksp_max_its = 100;
-  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
 
   iodata.solver.order = 2;
   iodata.solver.linear.tol = 1.0e-8;
@@ -360,7 +360,7 @@ TEST_CASE("WavePort TE10 mode polarity sign", "[waveportimpedance][Serial]")
   wave.ksp_tol = 1.0e-8;
   wave.ksp_max_its = 100;
   // Mirror the formula used by IoData::CheckConfiguration for eigenmode.max_size.
-  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
 
   iodata.solver.order = 2;
   iodata.solver.linear.tol = 1.0e-8;
@@ -433,7 +433,7 @@ TEST_CASE("WavePort anisotropic mode ordering", "[waveportimpedance][Serial][Par
     wave.eig_tol = 1.0e-9;
     wave.ksp_tol = 1.0e-9;
     wave.ksp_max_its = 200;
-    wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+    wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
 
     iodata.solver.order = 1;
     iodata.solver.linear.tol = 1.0e-9;
@@ -528,7 +528,7 @@ TEST_CASE("WavePort modes with a fragmented mesh partitioning",
       wave.eig_tol = 1.0e-10;
       wave.ksp_tol = 1.0e-10;
       wave.ksp_max_its = 200;
-      wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+      wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
     }
     iodata.solver.order = 2;
     iodata.solver.linear.tol = 1.0e-10;
@@ -655,7 +655,7 @@ TEST_CASE("WavePortData TE10 at complex ω", "[waveportimpedance][Serial]")
   wave.ksp_tol = 1.0e-10;
   wave.ksp_max_its = 200;
   // Mirror the formula used by IoData::CheckConfiguration for eigenmode.max_size.
-  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+  wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
 
   iodata.solver.order = 2;
   iodata.solver.linear.tol = 1.0e-10;
@@ -815,7 +815,7 @@ TEST_CASE("WavePortData lossy fill at real and complex ω", "[waveportimpedance]
     wave.ksp_tol = 1.0e-10;
     wave.ksp_max_its = 200;
     // Mirror the formula used by IoData::CheckConfiguration for eigenmode.max_size.
-    wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+    wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
 
     iodata.solver.order = 2;
     iodata.solver.linear.tol = 1.0e-10;
@@ -942,7 +942,7 @@ TEST_CASE("WavePort rotated-mu reconstruction", "[waveportimpedance][Serial][Par
     wave.eig_tol = 1.0e-9;
     wave.ksp_tol = 1.0e-9;
     wave.ksp_max_its = 200;
-    wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 15);
+    wave.max_size = std::max(2 * wave.mode_idx, wave.mode_idx + 10);
 
     iodata.solver.order = 2;
     iodata.solver.linear.tol = 1.0e-9;

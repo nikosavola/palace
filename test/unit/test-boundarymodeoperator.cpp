@@ -142,7 +142,7 @@ ModeResult SolveRectangularModes(double width, double height, double freq_ghz,
 
   // ModeEigenSolver requires a positive Krylov subspace size (num_vec). Mirror the
   // formula used by IoData::CheckConfiguration for eigenmode.max_size.
-  const int num_vec = std::max(2 * num_modes, num_modes + 15);
+  const int num_vec = std::max(2 * num_modes, num_modes + 10);
   ModeEigenSolver mode_solver(
       mat_op, nullptr, surface_terms, nd_fespace, h1_fespace, dbc_tdof_list, num_modes,
       num_vec, eig_tol, EigenvalueSolver::WhichType::LARGEST_REAL, iodata.solver.linear,
@@ -260,7 +260,7 @@ SolveRectangularModesMultigrid(int mg_max_levels,
     dbc_tdof_list.Append(nd_size + tdof);
   }
 
-  const int num_vec = std::max(2 * num_modes, num_modes + 15);
+  const int num_vec = std::max(2 * num_modes, num_modes + 10);
   ModeEigenSolver mode_solver(mode_op, dbc_tdof_list, num_modes, num_vec, eig_tol,
                               EigenvalueSolver::WhichType::LARGEST_REAL,
                               iodata.solver.linear, iodata.solver.boundary_mode.type, 0);
